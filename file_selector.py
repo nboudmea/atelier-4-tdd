@@ -109,6 +109,8 @@ class FileError:
 
 
 class FileSelector:
+    MAX_RANDOM_TRIES = 10
+
     def __init__(
         self,
         fs: Optional[FileSystem] = None,
@@ -189,7 +191,7 @@ class FileSelector:
         parent_dir = os.path.dirname(self._selection[0]) or "."
         last_name = None
 
-        for _ in range(10):
+        for _ in range(self.MAX_RANDOM_TRIES):
             name = self._generate_random_name()
             last_name = name
             candidate = os.path.join(parent_dir, name)
