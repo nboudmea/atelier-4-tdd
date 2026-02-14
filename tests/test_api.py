@@ -51,3 +51,26 @@ def test_entries_endpoint_lists_current_directory():
 
     assert response.status_code == 200
     assert response.json() == {"entries": ["/data/a.txt", "/data/sub"]}
+
+
+def test_select_entries_and_get_selection():
+    fs = FakeFileSystem(files=["/data/a.txt", "/data/b.txt"], dirs=["/data"])
+    selector = FileSelector(fs=fs)
+    app = create_app()
+    app.dependency_overrides[get_selector] = lambda: selector
+    client = TestClient(app)
+
+    response = client.post(
+        "/select",
+        json={"entries": ["/data/a.txt", "/data/b.txt"]},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"selection": ["/data/a.txt", "/data/b.txt"]}
+
+    selection_response = client.get("/selection")
+
+    assert selection_response.status_code == 200
+    assert selection_response.json() == {
+        "selection": ["/data/a.txt", "/data/b.txt"]
+    }
