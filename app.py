@@ -1,7 +1,7 @@
 from fastapi import Depends, FastAPI
 from pydantic import BaseModel
 
-from file_selector import FileSelector
+from file_selector import FileError, FileSelector
 
 
 def get_selector() -> FileSelector:
@@ -13,6 +13,12 @@ def create_app() -> FastAPI:
 
     class EntriesRequest(BaseModel):
         entries: list[str]
+
+    class CopyRequest(BaseModel):
+        destination_dir: str | None = None
+
+    def serialize_failures(failures: list[FileError]) -> list[dict]:
+        return [{"path": failure.path, "error": failure.error} for failure in failures]
 
     @app.get("/entries")
     def list_entries(
@@ -30,6 +36,16 @@ def create_app() -> FastAPI:
     @app.get("/selection")
     def get_selection(selector: FileSelector = Depends(get_selector)) -> dict:
         return {"selection": selector.get_selection()}
+
+    @app.post("/copy")
+    def copy_selection(
+        payload: CopyRequest, selector: FileSelector = Depends(get_selector)
+    ) -> dict:
+        failures = selector.copy_selection(payload.destination_dir)
+        return {
+            "failures": serialize_failures(failures),
+            "selection": selector.get_selection(),
+        }
 
     return app
 
