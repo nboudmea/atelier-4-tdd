@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import random
 import shutil
+from dataclasses import dataclass
 from typing import Callable, Iterable, List, Optional
 
 DEFAULT_NOUNS = [
@@ -101,6 +102,12 @@ class DefaultFileSystem(FileSystem):
             os.remove(path)
 
 
+@dataclass
+class FileError:
+    path: str
+    error: str
+
+
 class FileSelector:
     def __init__(
         self,
@@ -137,41 +144,67 @@ class FileSelector:
     def get_selection(self) -> List[str]:
         return list(self._selection)
 
-    def copy_selection(self, destination_dir: Optional[str] = None) -> None:
-        self._apply_to_selection("copy", destination_dir)
+    def copy_selection(self, destination_dir: Optional[str] = None) -> List[FileError]:
+        return self._apply_to_selection("copy", destination_dir)
 
-    def move_selection(self, destination_dir: Optional[str] = None) -> None:
-        self._apply_to_selection("move", destination_dir)
+    def move_selection(self, destination_dir: Optional[str] = None) -> List[FileError]:
+        return self._apply_to_selection("move", destination_dir)
 
-    def delete_selection(self) -> None:
-        self._apply_to_selection("delete", None)
+    def delete_selection(self) -> List[FileError]:
+        return self._apply_to_selection("delete", None)
 
-    def _apply_to_selection(self, operation: str, destination_dir: Optional[str]) -> None:
+    def _apply_to_selection(
+        self, operation: str, destination_dir: Optional[str]
+    ) -> List[FileError]:
         if not self._selection:
-            return
+            return []
 
         target_dir = None
         if operation in {"copy", "move"}:
             target_dir = self._resolve_destination(destination_dir)
             self._fs.makedirs(target_dir, exist_ok=True)
 
-        for entry in self._selection:
-            if operation == "copy":
-                self._fs.copy(entry, target_dir)
-            elif operation == "move":
-                self._fs.move(entry, target_dir)
-            else:
-                self._fs.remove(entry)
+        failures: List[FileError] = []
+        remaining: List[str] = []
 
-        self._selection.clear()
+        for entry in self._selection:
+            try:
+                if operation == "copy":
+                    self._fs.copy(entry, target_dir)
+                elif operation == "move":
+                    self._fs.move(entry, target_dir)
+                else:
+                    self._fs.remove(entry)
+            except Exception as exc:  # noqa: BLE001 - keep broad for error reporting
+                failures.append(FileError(path=entry, error=str(exc)))
+                remaining.append(entry)
+
+        self._selection = remaining
+        return failures
 
     def _resolve_destination(self, destination_dir: Optional[str]) -> str:
         if destination_dir:
             return destination_dir
 
         parent_dir = os.path.dirname(self._selection[0]) or "."
-        name = self._generate_random_name()
-        return os.path.join(parent_dir, name)
+        last_name = None
+
+        for _ in range(10):
+            name = self._generate_random_name()
+            last_name = name
+            candidate = os.path.join(parent_dir, name)
+            if not self._fs.exists(candidate):
+                return candidate
+
+        if last_name is None:
+            last_name = self._generate_random_name()
+
+        counter = 1
+        while True:
+            candidate = os.path.join(parent_dir, f"{last_name}-{counter}")
+            if not self._fs.exists(candidate):
+                return candidate
+            counter += 1
 
     def _generate_random_name(self) -> str:
         adjective = self._random_choice(self._adjectives)
