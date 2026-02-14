@@ -2,7 +2,7 @@ import os
 
 import pytest
 
-from file_selector import FileSelector
+from file_selector import FileError, FileSelector
 
 
 class FakeFileSystem:
@@ -108,6 +108,26 @@ def test_copy_selection_generates_destination():
     assert fs.exists("/tmp/brave-lion/b.txt")
 
 
+def test_copy_selection_retries_and_suffixes_after_ten_attempts():
+    fs = FakeFileSystem(
+        files=["/tmp/a.txt"],
+        dirs=["/tmp", "/tmp/brave-lion"],
+    )
+    selector = FileSelector(
+        fs=fs,
+        random_choice=lambda seq: seq[0],
+        nouns=["lion"],
+        adjectives=["brave"],
+    )
+    selector.select(["/tmp/a.txt"])
+
+    failures = selector.copy_selection()
+
+    assert failures == []
+    assert fs.exists("/tmp/brave-lion-1")
+    assert fs.exists("/tmp/brave-lion-1/a.txt")
+
+
 def test_move_selection_moves_files():
     fs = FakeFileSystem(files=["/tmp/a.txt"], dirs=["/tmp", "/tmp/dest"])
     selector = FileSelector(fs=fs)
@@ -120,6 +140,23 @@ def test_move_selection_moves_files():
     assert fs.exists("/tmp/dest/a.txt")
 
 
+def test_copy_selection_keeps_failures_selected():
+    errors = {("copy", "/tmp/b.txt"): PermissionError("denied")}
+    fs = FakeFileSystem(
+        files=["/tmp/a.txt", "/tmp/b.txt"],
+        dirs=["/tmp"],
+        errors=errors,
+    )
+    selector = FileSelector(fs=fs)
+    selector.select(["/tmp/a.txt", "/tmp/b.txt"])
+
+    failures = selector.copy_selection("/tmp/dest")
+
+    assert failures == [FileError(path="/tmp/b.txt", error="denied")]
+    assert selector.get_selection() == ["/tmp/b.txt"]
+    assert fs.exists("/tmp/dest/a.txt")
+
+
 def test_delete_selection_deletes_files():
     fs = FakeFileSystem(files=["/tmp/a.txt"], dirs=["/tmp"])
     selector = FileSelector(fs=fs)
@@ -128,4 +165,21 @@ def test_delete_selection_deletes_files():
     selector.delete_selection()
 
     assert selector.get_selection() == []
+    assert not fs.exists("/tmp/a.txt")
+
+
+def test_delete_selection_keeps_failures_selected():
+    errors = {("delete", "/tmp/b.txt"): PermissionError("denied")}
+    fs = FakeFileSystem(
+        files=["/tmp/a.txt", "/tmp/b.txt"],
+        dirs=["/tmp"],
+        errors=errors,
+    )
+    selector = FileSelector(fs=fs)
+    selector.select(["/tmp/a.txt", "/tmp/b.txt"])
+
+    failures = selector.delete_selection()
+
+    assert failures == [FileError(path="/tmp/b.txt", error="denied")]
+    assert selector.get_selection() == ["/tmp/b.txt"]
     assert not fs.exists("/tmp/a.txt")
