@@ -8,6 +8,14 @@ def get_selector() -> FileSelector:
     return FileSelector()
 
 
+def selection_payload(selector: FileSelector) -> dict:
+    return {"selection": selector.get_selection()}
+
+
+def serialize_failures(failures: list[FileError]) -> list[dict]:
+    return [{"path": failure.path, "error": failure.error} for failure in failures]
+
+
 def create_app() -> FastAPI:
     app = FastAPI()
 
@@ -17,8 +25,6 @@ def create_app() -> FastAPI:
     class CopyRequest(BaseModel):
         destination_dir: str | None = None
 
-    def serialize_failures(failures: list[FileError]) -> list[dict]:
-        return [{"path": failure.path, "error": failure.error} for failure in failures]
 
     @app.get("/entries")
     def list_entries(
@@ -31,11 +37,11 @@ def create_app() -> FastAPI:
         payload: EntriesRequest, selector: FileSelector = Depends(get_selector)
     ) -> dict:
         selector.select(payload.entries)
-        return {"selection": selector.get_selection()}
+        return selection_payload(selector)
 
     @app.get("/selection")
     def get_selection(selector: FileSelector = Depends(get_selector)) -> dict:
-        return {"selection": selector.get_selection()}
+        return selection_payload(selector)
 
     @app.post("/copy")
     def copy_selection(
@@ -44,7 +50,7 @@ def create_app() -> FastAPI:
         failures = selector.copy_selection(payload.destination_dir)
         return {
             "failures": serialize_failures(failures),
-            "selection": selector.get_selection(),
+            "selection": selection_payload(selector)["selection"],
         }
 
     return app
